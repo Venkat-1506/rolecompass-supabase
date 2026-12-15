@@ -1,71 +1,127 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { PageContainer } from '../../components/layout/PageContainer.jsx';
 import { Section } from '../../components/layout/Section.jsx';
 import { OnboardingProgress } from '../../components/onboarding/OnboardingProgress.jsx';
 import { useApp } from '../../app/providers/AppProviders.jsx';
-import { resumeService } from '../../services/resumeService.js';
-import { FileText, Loader2, Sparkles, CheckCircle } from 'lucide-react';
+import {
+  formatResumeFileSize,
+  getActiveResume,
+  getUserResumes,
+  parseResume,
+} from '../../services/resume/resumeStorageService.js';
+import {
+  normalizeResumeExtraction,
+  summarizeResumeExtraction,
+} from '../../services/resume/resumeExtractionService.js';
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  FileText,
+  Info,
+  Loader2,
+  RefreshCw,
+  Sparkles,
+} from 'lucide-react';
 
-const STEPS = [
-  { label: 'Uploading Resume...', threshold: 0 },
-  { label: 'Checking Document Format & Integrity...', threshold: 25 },
-  { label: 'Extracting Skills, Experience & Education...', threshold: 55 },
-  { label: 'Building RoleCompass Career Profile...', threshold: 85 },
-];
+const EMPTY_RESUME = {};
 
 export function ResumeProcessing() {
   const navigate = useNavigate();
-  const { updateProfile, updateOnboardingStep, currentUser } = useApp();
-  const [progress, setProgress] = useState(0);
-  const progressRef = useRef(0);
-  const hasCompletedRef = useRef(false);
+  const location = useLocation();
+  const { currentUser, applyResumeExtraction, updateOnboardingStep } = useApp();
+  const resume = useMemo(() => currentUser?.resume || EMPTY_RESUME, [currentUser?.resume]);
+  const routeResumeId = location.state?.resumeId;
+  const resumeId = routeResumeId || resume.id || null;
+  const mountedRef = useRef(true);
+  const startedRef = useRef(null);
+
+  const [phase, setPhase] = useState(resume.extractedData ? 'done' : 'parsing');
+  const [extraction, setExtraction] = useState(() =>
+    normalizeResumeExtraction(resume.extractedData),
+  );
+  const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
-    if (hasCompletedRef.current) return undefined;
-
-    const timer = window.setInterval(() => {
-      progressRef.current = Math.min(100, progressRef.current + 4);
-      setProgress(progressRef.current);
-      if (progressRef.current >= 100) window.clearInterval(timer);
-    }, 90);
-
-    return () => window.clearInterval(timer);
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
   }, []);
 
-  useEffect(() => {
-    if (progress < 100 || hasCompletedRef.current) return;
-    hasCompletedRef.current = true;
+  const runParsing = useCallback(async () => {
+    if (!resumeId) {
+      setPhase('missing');
+      return;
+    }
 
-    const finish = async () => {
+    setPhase('parsing');
+    setErrorMsg('');
+
+    try {
+      const result = await parseResume(resumeId);
+      const parsedExtraction = normalizeResumeExtraction(result.extraction);
+      let storedResume = null;
       try {
-        const extracted = await resumeService.processResume(currentUser?.resume, currentUser);
-        updateProfile({
-          personal: extracted.personal,
-          experience: extracted.experience,
-          education: extracted.education,
-          skills: extracted.skills,
-          projects: extracted.projects,
-          preferences: extracted.preferences,
-        });
-      } catch (error) {
-        console.warn('[RoleCompass] Local resume extraction failed:', error);
+        const items = await getUserResumes();
+        storedResume = items.find((item) => item.id === resumeId) || null;
+      } catch {
+        storedResume = await getActiveResume().catch(() => null);
       }
 
-      updateOnboardingStep('review');
-      navigate('/onboarding/review-profile', { replace: true });
-    };
+      const nextResume = {
+        ...(storedResume || resume),
+        parseStatus: 'parsed',
+        parsedAt: result.parsedAt || new Date().toISOString(),
+        extractedData: parsedExtraction,
+        parseError: '',
+        extractionAppliedAt: new Date().toISOString(),
+        analysisType: 'supabase-storage-groq',
+      };
 
-    finish();
-  }, [progress, currentUser, navigate, updateOnboardingStep, updateProfile]);
+      if (!mountedRef.current) return;
+      setExtraction(parsedExtraction);
+      applyResumeExtraction(parsedExtraction, nextResume);
+      setPhase('done');
+    } catch (error) {
+      if (!mountedRef.current) return;
+      setErrorMsg(error?.message || 'Unable to extract details from this resume.');
+      setPhase('error');
+    }
+  }, [resumeId, resume, applyResumeExtraction]);
 
-  const currentStepIndex = useMemo(() => {
-    let index = 0;
-    STEPS.forEach((step, idx) => {
-      if (progress >= step.threshold) index = idx;
-    });
-    return index;
-  }, [progress]);
+  useEffect(() => {
+    if (!currentUser?.id || !resumeId) {
+      setPhase('missing');
+      return undefined;
+    }
+    if (startedRef.current === resumeId) return undefined;
+    startedRef.current = resumeId;
+    runParsing();
+    return undefined;
+  }, [currentUser?.id, resumeId, runParsing]);
+
+  const continueToReview = () => {
+    updateOnboardingStep('review');
+    navigate('/onboarding/review-profile', { replace: true });
+  };
+
+  const retryParsing = () => {
+    startedRef.current = null;
+    runParsing();
+  };
+
+  const summary = summarizeResumeExtraction(extraction);
+  const statusLabel =
+    phase === 'done'
+      ? 'PARSE COMPLETE'
+      : phase === 'error'
+        ? 'PARSE NEEDS ATTENTION'
+        : phase === 'missing'
+          ? 'RESUME NOT FOUND'
+          : 'EXTRACTING DETAILS';
 
   return (
     <Section py="8" className="rc-onboarding-page">
@@ -73,73 +129,231 @@ export function ResumeProcessing() {
         <OnboardingProgress currentStep="processing" variant="resume" />
 
         <div className="rc-resume-processing-card">
-          <div className="rc-resume-visual" aria-hidden="true">
-            <div className="rc-resume-orbit rc-resume-orbit-a" />
-            <div className="rc-resume-orbit rc-resume-orbit-b" />
-            <div className="rc-resume-scan-sweep" />
-            <div className="rc-resume-core">
-              <FileText size={34} />
-            </div>
-            <span className="rc-resume-dot rc-resume-dot-1" />
-            <span className="rc-resume-dot rc-resume-dot-2" />
-            <span className="rc-resume-dot rc-resume-dot-3" />
-          </div>
-
           <div className="rc-resume-processing-heading">
-            <span className="rc-resume-processing-badge">LOCAL DEMO EXTRACTION</span>
-            <h1>Processing Your Resume</h1>
-            <p>Preparing your local RoleCompass profile from the resume details you provided.</p>
-          </div>
-
-          <div className="rc-resume-progress-wrap">
-            <div className="rc-resume-progress-meta">
-              <span>{STEPS[currentStepIndex].label}</span>
-              <span className="rc-resume-progress-value">{progress}%</span>
-            </div>
-            <div
-              className="rc-resume-progress-track"
-              role="progressbar"
-              aria-label="Resume processing progress"
-              aria-valuenow={progress}
-              aria-valuemin="0"
-              aria-valuemax="100"
-            >
-              <div className="rc-resume-progress-fill" style={{ width: `${progress}%` }}>
-                <span className="rc-resume-progress-shimmer" />
-              </div>
-            </div>
+            <span className="rc-resume-processing-badge">{statusLabel}</span>
+            <h1>
+              {phase === 'done'
+                ? 'Resume Details Extracted'
+                : phase === 'error'
+                  ? 'Extraction Could Not Finish'
+                  : phase === 'missing'
+                    ? 'No Resume Selected'
+                    : 'Reading Your Resume'}
+            </h1>
+            <p>
+              {phase === 'done'
+                ? 'We extracted structured details from your resume. Review and correct them before they are saved to your profile.'
+                : phase === 'error'
+                  ? 'Your resume is still stored securely. You can retry extraction or continue and complete your profile manually.'
+                  : phase === 'missing'
+                    ? 'Return to the upload step and choose the resume you want to use.'
+                    : 'The secure parser is reading your resume and preparing suggested profile fields.'}
+            </p>
           </div>
 
           <div className="rc-resume-step-list">
-            {STEPS.map((step, idx) => {
-              const isDone = idx < currentStepIndex || progress >= 100;
-              const isCurrent = currentStepIndex === idx && progress < 100;
+            <div className="rc-resume-step is-done">
+              <span className="rc-resume-step-icon">
+                <CheckCircle2 size={18} />
+              </span>
+              <span>Resume uploaded to secure storage</span>
+            </div>
+            <div className="rc-resume-step is-done">
+              <span className="rc-resume-step-icon">
+                <CheckCircle2 size={18} />
+              </span>
+              <span>Upload metadata saved</span>
+            </div>
+            <div
+              className={`rc-resume-step ${
+                phase === 'done' ? 'is-done' : phase === 'error' ? 'is-error' : 'is-current'
+              }`}
+            >
+              <span className="rc-resume-step-icon">
+                {phase === 'parsing' ? (
+                  <Loader2 className="rc-animate-spin" size={18} />
+                ) : phase === 'error' ? (
+                  <AlertCircle size={18} />
+                ) : (
+                  <Sparkles size={18} />
+                )}
+              </span>
+              <span>
+                {phase === 'done'
+                  ? 'Structured resume details ready for review'
+                  : phase === 'error'
+                    ? 'Structured extraction needs attention'
+                    : 'Extracting structured resume details'}
+              </span>
+            </div>
+          </div>
 
-              return (
-                <div
-                  key={step.label}
-                  className={`rc-resume-step ${isDone ? 'is-done' : ''} ${
-                    isCurrent ? 'is-current' : ''
-                  }`}
-                  style={{ '--rc-step-delay': `${idx * 90}ms` }}
-                >
-                  <span className="rc-resume-step-icon">
-                    {isDone ? (
-                      <CheckCircle size={18} />
-                    ) : isCurrent ? (
-                      <Loader2 size={18} className="rc-animate-spin" />
-                    ) : (
-                      <span className="rc-resume-step-dot" />
-                    )}
-                  </span>
-                  <span>{step.label.replace('...', '')}</span>
-                </div>
-              );
-            })}
+          <div
+            style={{
+              marginTop: '24px',
+              background: 'rgba(248, 250, 252, 0.8)',
+              border: '1px solid rgba(203, 213, 225, 0.9)',
+              borderRadius: '16px',
+              padding: '18px 20px',
+              textAlign: 'left',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <FileText size={18} color="#059669" />
+              <span style={{ fontSize: '0.92rem', fontWeight: '800', color: '#0f172a' }}>
+                {resume.originalFileName || resume.fileName || 'Uploaded resume'}
+              </span>
+            </div>
+            <div
+              style={{
+                marginTop: '6px',
+                fontSize: '0.82rem',
+                color: '#64748b',
+                fontWeight: '600',
+              }}
+            >
+              {resume.fileSize || formatResumeFileSize(resume.fileSizeBytes)} • Status:{' '}
+              {phase === 'done' ? 'parsed' : resume.parseStatus || resume.status || 'pending'}
+            </div>
+          </div>
+
+          {phase === 'done' && (
+            <div
+              style={{
+                marginTop: '18px',
+                background: 'rgba(236, 253, 245, 0.85)',
+                border: '1px solid rgba(167, 243, 208, 0.9)',
+                borderRadius: '16px',
+                padding: '18px 20px',
+                textAlign: 'left',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  color: '#047857',
+                  fontWeight: '800',
+                  fontSize: '0.9rem',
+                }}
+              >
+                <Sparkles size={16} /> Suggested profile details
+              </div>
+              <div
+                style={{
+                  marginTop: '10px',
+                  display: 'grid',
+                  gap: '6px',
+                  color: '#065f46',
+                  fontSize: '0.84rem',
+                  fontWeight: '600',
+                }}
+              >
+                {summary.fullName && <span>Name: {summary.fullName}</span>}
+                {summary.headline && <span>Headline: {summary.headline}</span>}
+                <span>{summary.skills} skills found</span>
+                <span>{summary.experience} roles found</span>
+                <span>{summary.education} education entries found</span>
+                <span>{summary.projects} projects found</span>
+              </div>
+            </div>
+          )}
+
+          {errorMsg && (
+            <div
+              role="alert"
+              style={{
+                marginTop: '18px',
+                background: 'rgba(254, 242, 242, 0.95)',
+                border: '1px solid rgba(248, 113, 113, 0.8)',
+                borderRadius: '16px',
+                padding: '14px 18px',
+                color: '#991b1b',
+                fontSize: '0.86rem',
+                fontWeight: '700',
+                textAlign: 'left',
+              }}
+            >
+              {errorMsg}
+            </div>
+          )}
+
+          <div
+            style={{
+              marginTop: '28px',
+              display: 'flex',
+              justifyContent: 'center',
+              gap: '12px',
+              flexWrap: 'wrap',
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => navigate('/onboarding/resume-upload', { replace: true })}
+              style={{
+                background: '#ffffff',
+                border: '1px solid #cbd5e1',
+                color: '#475569',
+                fontWeight: '800',
+                fontSize: '0.95rem',
+                padding: '12px 22px',
+                borderRadius: '12px',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '8px',
+              }}
+            >
+              <ArrowLeft size={18} /> Upload a different resume
+            </button>
+            {(phase === 'error' || phase === 'done') && (
+              <button
+                type="button"
+                onClick={retryParsing}
+                disabled={phase === 'parsing'}
+                style={{
+                  background: '#ffffff',
+                  border: '1px solid #cbd5e1',
+                  color: '#475569',
+                  fontWeight: '800',
+                  fontSize: '0.95rem',
+                  padding: '12px 22px',
+                  borderRadius: '12px',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                }}
+              >
+                <RefreshCw size={18} /> Extract again
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={continueToReview}
+              disabled={phase === 'parsing'}
+              style={{
+                background: phase === 'parsing' ? '#94a3b8' : '#059669',
+                border: 'none',
+                color: '#ffffff',
+                fontWeight: '800',
+                fontSize: '0.95rem',
+                padding: '12px 26px',
+                borderRadius: '12px',
+                cursor: phase === 'parsing' ? 'not-allowed' : 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '8px',
+              }}
+            >
+              Continue to profile review <ArrowRight size={18} />
+            </button>
           </div>
 
           <div className="rc-resume-processing-note">
-            <Sparkles size={14} /> Local demo extraction • no data leaves this browser
+            <Info size={14} /> Extracted values are suggestions only; you confirm every profile
+            field.
           </div>
         </div>
       </PageContainer>

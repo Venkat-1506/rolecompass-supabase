@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { PageContainer } from '../../components/layout/PageContainer.jsx';
 import { Section } from '../../components/layout/Section.jsx';
@@ -17,13 +17,14 @@ import {
   Check,
   X,
   ArrowRight,
-  Sparkles,
   FileText,
+  Sparkles,
 } from 'lucide-react';
+import { hasResumeExtraction } from '../../services/resume/resumeExtractionService.js';
 
 export function ProfileReveal() {
   const navigate = useNavigate();
-  const { currentUser, updateProfile, completeProfile } = useApp();
+  const { currentUser, applyResumeExtraction, updateProfile, completeProfile } = useApp();
   const [activeSection, setActiveSection] = useState('personal');
 
   // Edit States for Sections
@@ -51,62 +52,52 @@ export function ProfileReveal() {
   // Current Profile Derived Data
   const profile = currentUser?.profile || {};
   const personal = profile.personal || {
-    fullName: currentUser?.fullName || 'Arjun Verma',
-    email: currentUser?.email || 'arjun.verma@example.com',
-    phone: '+91 98765 43210',
-    location: 'Bengaluru, India',
-    headline: 'Frontend Engineer & React Developer',
+    fullName: currentUser?.fullName || '',
+    email: currentUser?.email || '',
+    phone: '',
+    location: '',
+    headline: '',
   };
 
-  const experience = profile.experience || [
-    {
-      id: 'exp-1',
-      company: 'TechCorp Solutions',
-      role: 'Software Engineer Intern',
-      location: 'Bengaluru, India',
-      startDate: 'Jun 2025',
-      endDate: 'Present',
-      current: true,
-      description: 'Developed responsive user interfaces with React and CSS. Integrated REST APIs.',
-    },
-  ];
+  const experience = Array.isArray(profile.experience) ? profile.experience : [];
+  const education = Array.isArray(profile.education) ? profile.education : [];
+  const skills = Array.isArray(profile.skills) ? profile.skills : [];
+  const projects = Array.isArray(profile.projects) ? profile.projects : [];
 
-  const education = profile.education || [
-    {
-      id: 'edu-1',
-      institution: 'National Institute of Technology',
-      degree: 'B.Tech in Computer Science & Engineering',
-      field: 'Computer Science',
-      startYear: '2021',
-      endYear: '2025',
-      score: 'CGPA: 8.8 / 10',
-    },
-  ];
-
-  const skills = profile.skills?.length
-    ? profile.skills
-    : ['React.js', 'JavaScript (ES6+)', 'Node.js', 'HTML5 & CSS3', 'TailwindCSS', 'Git / GitHub'];
-
-  const projects = profile.projects || [
-    {
-      id: 'proj-1',
-      name: 'RoleCompass Job Platform',
-      description: 'Built a career navigation demo with local resume readiness checks.',
-      technologies: 'React, JavaScript, Vite, CSS',
-      url: 'https://github.com/rolecompass/platform',
-    },
-  ];
-
-  const preferences = profile.preferences || {
-    preferredRoles: profile.preferences?.preferredRoles || [
-      'Frontend Developer',
-      'Full Stack Engineer',
-    ],
-    preferredLocations: profile.preferences?.preferredLocations || ['Bengaluru', 'Remote'],
-    workMode: profile.preferences?.workMode || 'Hybrid',
-    employmentType: profile.preferences?.employmentType || 'Full-time',
-    targetSalaryRange: profile.preferences?.targetSalaryRange || '₹8,00,000 - ₹12,00,000 / year',
+  const preferences = {
+    preferredRoles: profile.preferences?.preferredRoles || [],
+    preferredLocations: profile.preferences?.preferredLocations || [],
+    workMode: profile.preferences?.workMode || '',
+    employmentType: profile.preferences?.employmentType || '',
+    targetSalaryRange: profile.preferences?.targetSalaryRange || '',
   };
+
+  const extractedData = currentUser?.resume?.extractedData || null;
+  const hasExtractedData = hasResumeExtraction(extractedData);
+  const appliedExtractionRef = useRef(null);
+
+  useEffect(() => {
+    if (!hasExtractedData || !extractedData) return;
+
+    const signature = [
+      currentUser?.resume?.id || '',
+      currentUser?.resume?.extractionAppliedAt || '',
+      extractedData.extractedAt || '',
+      extractedData.sourceResumeId || '',
+    ].join('|');
+    if (appliedExtractionRef.current === signature) return;
+
+    appliedExtractionRef.current = signature;
+    if (currentUser?.resume?.extractionAppliedAt) return;
+
+    applyResumeExtraction(extractedData, { extractionAppliedAt: new Date().toISOString() });
+  }, [
+    applyResumeExtraction,
+    currentUser?.resume?.extractionAppliedAt,
+    currentUser?.resume?.id,
+    extractedData,
+    hasExtractedData,
+  ]);
 
   // HANDLERS FOR SECTION EDITING
   const startEditSection = (sectionId) => {
@@ -121,9 +112,9 @@ export function ProfileReveal() {
         preferredLocations: Array.isArray(preferences.preferredLocations)
           ? preferences.preferredLocations.join(', ')
           : preferences.preferredLocations || '',
-        workMode: preferences.workMode || 'Hybrid',
-        employmentType: preferences.employmentType || 'Full-time',
-        targetSalaryRange: preferences.targetSalaryRange || '₹8,00,000 - ₹12,00,000 / year',
+        workMode: preferences.workMode || '',
+        employmentType: preferences.employmentType || '',
+        targetSalaryRange: preferences.targetSalaryRange || '',
       });
     }
   };
@@ -200,44 +191,64 @@ export function ProfileReveal() {
   // SAVE ITEM FORM (Modal/Inline Form for Add Experience/Education/Project)
   const handleSaveItemForm = (type) => {
     if (type === 'experience') {
-      const newItem = {
-        id: itemForm.id || `exp-${Date.now()}`,
-        company: itemForm.company || 'Company Name',
-        role: itemForm.role || 'Job Role',
-        location: itemForm.location || 'Location',
-        startDate: itemForm.startDate || '2024',
-        endDate: itemForm.current ? 'Present' : itemForm.endDate || '2025',
-        current: !!itemForm.current,
-        description: itemForm.description || '',
-      };
-      const existing = experience.filter((i) => i.id !== newItem.id);
-      updateProfile({ experience: [...existing, newItem] });
+      const hasContent = [
+        'company',
+        'role',
+        'location',
+        'startDate',
+        'endDate',
+        'description',
+      ].some((key) => String(itemForm[key] || '').trim());
+      if (hasContent) {
+        const newItem = {
+          id: itemForm.id || `exp-${Date.now()}`,
+          company: itemForm.company || '',
+          role: itemForm.role || '',
+          location: itemForm.location || '',
+          startDate: itemForm.startDate || '',
+          endDate: itemForm.current ? 'Present' : itemForm.endDate || '',
+          current: !!itemForm.current,
+          description: itemForm.description || '',
+        };
+        const existing = experience.filter((i) => i.id !== newItem.id);
+        updateProfile({ experience: [...existing, newItem] });
+      }
     }
 
     if (type === 'education') {
-      const newItem = {
-        id: itemForm.id || `edu-${Date.now()}`,
-        institution: itemForm.institution || 'University / Institution',
-        degree: itemForm.degree || 'Degree / Certificate',
-        field: itemForm.field || 'Field of Study',
-        startYear: itemForm.startYear || '2021',
-        endYear: itemForm.endYear || '2025',
-        score: itemForm.score || '',
-      };
-      const existing = education.filter((i) => i.id !== newItem.id);
-      updateProfile({ education: [...existing, newItem] });
+      const hasContent = ['institution', 'degree', 'field', 'startYear', 'endYear', 'score'].some(
+        (key) => String(itemForm[key] || '').trim(),
+      );
+      if (hasContent) {
+        const newItem = {
+          id: itemForm.id || `edu-${Date.now()}`,
+          institution: itemForm.institution || '',
+          degree: itemForm.degree || '',
+          field: itemForm.field || '',
+          startYear: itemForm.startYear || '',
+          endYear: itemForm.endYear || '',
+          score: itemForm.score || '',
+        };
+        const existing = education.filter((i) => i.id !== newItem.id);
+        updateProfile({ education: [...existing, newItem] });
+      }
     }
 
     if (type === 'project') {
-      const newItem = {
-        id: itemForm.id || `proj-${Date.now()}`,
-        name: itemForm.name || 'Project Name',
-        description: itemForm.description || 'Project Description',
-        technologies: itemForm.technologies || 'React, JavaScript',
-        url: itemForm.url || '',
-      };
-      const existing = projects.filter((i) => i.id !== newItem.id);
-      updateProfile({ projects: [...existing, newItem] });
+      const hasContent = ['name', 'description', 'technologies', 'url'].some((key) =>
+        String(itemForm[key] || '').trim(),
+      );
+      if (hasContent) {
+        const newItem = {
+          id: itemForm.id || `proj-${Date.now()}`,
+          name: itemForm.name || '',
+          description: itemForm.description || '',
+          technologies: itemForm.technologies || '',
+          url: itemForm.url || '',
+        };
+        const existing = projects.filter((i) => i.id !== newItem.id);
+        updateProfile({ projects: [...existing, newItem] });
+      }
     }
 
     setShowItemModal(null);
@@ -283,7 +294,7 @@ export function ProfileReveal() {
                 marginBottom: '8px',
               }}
             >
-              RESUME CONVERTED TO PROFILE
+              {hasExtractedData ? 'AI-ASSISTED PROFILE REVIEW' : 'MANUAL PROFILE REVIEW'}
             </div>
             <h1
               style={{
@@ -294,7 +305,7 @@ export function ProfileReveal() {
                 letterSpacing: '-0.02em',
               }}
             >
-              Review Your Extracted Profile
+              Review Your Profile
             </h1>
           </div>
 
@@ -311,7 +322,7 @@ export function ProfileReveal() {
               boxShadow: '0 8px 24px rgba(5, 150, 105, 0.1)',
             }}
           >
-            <Sparkles size={22} color="#059669" />
+            <FileText size={22} color="#059669" />
             <div>
               <div
                 style={{
@@ -321,12 +332,10 @@ export function ProfileReveal() {
                   textTransform: 'uppercase',
                 }}
               >
-                Extraction Confidence
+                Review Mode
               </div>
               <div style={{ fontSize: '1.05rem', fontWeight: '800', color: '#059669' }}>
-                {currentUser?.resume?.fileName
-                  ? `Extracted • ${profile.confidenceScore || 92}% Accuracy`
-                  : 'Profile Extracted'}
+                {hasExtractedData ? 'AI-assisted profile review' : 'Manual profile review'}
               </div>
             </div>
           </div>
@@ -372,6 +381,48 @@ export function ProfileReveal() {
             >
               Upload Different Resume
             </button>
+          </div>
+        )}
+
+        {hasExtractedData && (
+          <div
+            style={{
+              background: 'rgba(236, 253, 245, 0.95)',
+              border: '1px solid rgba(167, 243, 208, 0.9)',
+              borderRadius: '16px',
+              padding: '14px 20px',
+              marginBottom: '24px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '14px',
+              flexWrap: 'wrap',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <Sparkles size={18} color="#059669" />
+              <div>
+                <div style={{ color: '#065f46', fontWeight: '800', fontSize: '0.9rem' }}>
+                  Resume details applied to your profile
+                </div>
+                <div style={{ color: '#047857', fontSize: '0.8rem', fontWeight: '600' }}>
+                  Missing fields were filled from the structured extraction. You can still review
+                  and edit every value.
+                </div>
+              </div>
+            </div>
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                color: '#047857',
+                fontWeight: '800',
+                fontSize: '0.84rem',
+              }}
+            >
+              <Check size={16} /> Applied
+            </span>
           </div>
         )}
 
@@ -1103,7 +1154,7 @@ export function ProfileReveal() {
                       gap: '8px',
                     }}
                   >
-                    <Code size={20} color="#059669" /> Extracted Skills
+                    <Code size={20} color="#059669" /> Skills
                   </h3>
                   {editingSection !== 'skills' ? (
                     <button

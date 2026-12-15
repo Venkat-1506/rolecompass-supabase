@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   setResumeData: vi.fn(),
   updateOnboardingStep: vi.fn(),
-  uploadResumeToSupabase: vi.fn(),
+  uploadResume: vi.fn(),
 }));
 
 vi.mock('react-router-dom', async () => {
@@ -26,12 +26,13 @@ vi.mock('../../app/providers/AppProviders.jsx', () => ({
 }));
 
 vi.mock('../../services/resume/resumeStorageService.js', () => ({
+  formatResumeFileSize: (bytes) => `${bytes} B`,
   validateResumeFile: (file) => ({
     ok: file.name.endsWith('.pdf'),
     mimeType: 'application/pdf',
-    error: 'Only PDF, DOC, and DOCX files are supported.',
+    error: 'Only PDF and DOCX files are supported.',
   }),
-  uploadResumeToSupabase: mocks.uploadResumeToSupabase,
+  uploadResume: mocks.uploadResume,
 }));
 
 describe('ResumeUpload real Storage upload', () => {
@@ -40,7 +41,7 @@ describe('ResumeUpload real Storage upload', () => {
   });
 
   it('uploads the selected file before continuing', async () => {
-    mocks.uploadResumeToSupabase.mockResolvedValue({
+    mocks.uploadResume.mockResolvedValue({
       id: 'resume-id',
       bucket: 'resumes',
       storagePath: 'auth-user-1/resume-id/resume.pdf',
@@ -65,20 +66,19 @@ describe('ResumeUpload real Storage upload', () => {
     fireEvent.click(screen.getByRole('button', { name: /continue/i }));
 
     await waitFor(() => {
-      expect(mocks.uploadResumeToSupabase).toHaveBeenCalledWith({
-        file,
-        userId: 'auth-user-1',
-      });
+      expect(mocks.uploadResume).toHaveBeenCalledWith(file);
     });
     expect(mocks.setResumeData).toHaveBeenCalledWith(
       expect.objectContaining({ storagePath: 'auth-user-1/resume-id/resume.pdf' }),
     );
     expect(mocks.updateOnboardingStep).toHaveBeenCalledWith('processing');
-    expect(mocks.navigate).toHaveBeenCalledWith('/onboarding/resume-processing');
+    expect(mocks.navigate).toHaveBeenCalledWith('/onboarding/resume-processing', {
+      state: { resumeId: 'resume-id' },
+    });
   });
 
   it('keeps the user on the upload screen when upload fails', async () => {
-    mocks.uploadResumeToSupabase.mockRejectedValue(new Error('Upload blocked'));
+    mocks.uploadResume.mockRejectedValue(new Error('Upload blocked'));
 
     const { container } = render(
       <MemoryRouter>

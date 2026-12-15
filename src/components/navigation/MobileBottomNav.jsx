@@ -125,7 +125,7 @@ export function MobileBottomNav() {
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               <NavLink to="/candidate/profile" style={drawerItemStyle}>
-                <User size={18} color="#059669" /> Profile & Settings
+                <User size={18} color="#059669" /> Profile
               </NavLink>
               <NavLink to="/candidate/roles" style={drawerItemStyle}>
                 <Target size={18} color="#7b2cbf" /> Job Match & Skill Gaps
@@ -137,7 +137,7 @@ export function MobileBottomNav() {
                 <Bookmark size={18} color="#d97706" /> Saved Jobs
               </NavLink>
               <NavLink to="/candidate/preferences" style={drawerItemStyle}>
-                <SlidersHorizontal size={18} color="#d97706" /> Career Preferences
+                <SlidersHorizontal size={18} color="#d97706" /> Settings & Preference
               </NavLink>
 
               <button

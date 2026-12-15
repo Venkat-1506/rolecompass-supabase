@@ -1,6 +1,7 @@
 import { isSupabaseConfigured, supabase } from '../../lib/supabase.js';
 import { sanitizeAccount } from './demoAuthService.js';
 import { normalizeCandidateProfileContact } from '../profile/profileService.js';
+import { EMPTY_RESUME } from '../resume/resumeStorageService.js';
 
 export function isSupabaseAuthEnabled() {
   return Boolean(isSupabaseConfigured && supabase);
@@ -123,11 +124,11 @@ function buildProfileDataWithContact(profile, contact, email) {
   personal.location = contact.location;
   personal.githubUrl = contact.githubUrl;
   personal.linkedinUrl = contact.linkedinUrl;
-  personal.portfolioUrl = contact.githubUrl;
+  personal.portfolioUrl = personal.portfolioUrl || contact.githubUrl;
 
   links.github = contact.githubUrl;
   links.linkedin = contact.linkedinUrl;
-  links.portfolio = contact.githubUrl;
+  links.portfolio = links.portfolio || contact.githubUrl;
 
   return { ...profileData, personal, links };
 }
@@ -262,7 +263,7 @@ export async function loadSupabaseAccount(authUser, overrides = {}) {
     profileCompleted: Boolean(profile?.profile_completed),
     onboardingStep: profile?.onboarding_step || 'created',
     profile: profileData,
-    resume: hasProfileData(profile?.resume_data) ? profile.resume_data : fallback.resume,
+    resume: { ...EMPTY_RESUME },
   });
 
   return { account, preferences: preferences || null };
@@ -349,11 +350,19 @@ export async function updateSupabaseAccount(account, preferences = {}) {
     return { ok: false, error: 'Supabase is not configured for this workspace.' };
   }
 
-  const { data: existingProfile } = await supabase
+  const { data: existingProfile, error: profileLookupError } = await supabase
     .from('profiles')
     .select('*')
     .eq('id', account.id)
     .maybeSingle();
+
+  if (profileLookupError) return { ok: false, error: profileLookupError.message };
+  if (!existingProfile) {
+    return {
+      ok: false,
+      error: 'Your Supabase profile row is missing. Restore it before saving profile changes.',
+    };
+  }
 
   const accountProfile = hasProfileData(account.profile) ? account.profile : {};
   const email = normalizedEmail(account.email);
@@ -369,7 +378,6 @@ export async function updateSupabaseAccount(account, preferences = {}) {
     profile_completed: Boolean(account.profileCompleted),
     onboarding_step: account.onboardingStep || 'created',
     profile_data: buildProfileDataWithContact({ profile_data: accountProfile }, contact, email),
-    resume_data: account.resume || {},
   };
 
   if (profileHasContactColumns(existingProfile)) {
@@ -398,12 +406,56 @@ export async function updateSupabaseAccount(account, preferences = {}) {
       : [];
   }
 
+  const { data: existingPreferences, error: preferenceLookupError } = await supabase
+    .from('user_preferences')
+    .select('user_id')
+    .eq('user_id', account.id)
+    .maybeSingle();
+
+  if (preferenceLookupError) return { ok: false, error: preferenceLookupError.message };
+  if (!existingPreferences) {
+    return {
+      ok: false,
+      error: 'Your Supabase preferences row is missing. Restore it before saving preferences.',
+    };
+  }
+
   const { error: preferencesError } = await supabase
     .from('user_preferences')
     .update(preferencePayload)
     .eq('user_id', account.id);
 
   if (preferencesError) return { ok: false, error: preferencesError.message };
+  return { ok: true };
+}
+
+export async function deleteSupabaseAccount() {
+  if (!isSupabaseAuthEnabled()) {
+    return { ok: false, error: 'Supabase is not configured for this workspace.' };
+  }
+
+  const {
+    data: { session },
+    error: sessionError,
+  } = await supabase.auth.getSession();
+  if (sessionError) return { ok: false, error: sessionError.message };
+
+  const accessToken = session?.access_token;
+  if (!accessToken) {
+    return { ok: false, error: 'Please sign in again before deleting your profile.' };
+  }
+
+  const { data, error } = await supabase.functions.invoke('delete-account', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    body: {},
+  });
+  if (error) return { ok: false, error: error.message };
+  if (data?.error) return { ok: false, error: data.error };
+
+  // Clear the local Supabase session so a refresh cannot restore the deleted user.
+  // Scope "local" removes the stored session before making any network request.
+  await supabase.auth.signOut({ scope: 'local' });
+
   return { ok: true };
 }
 

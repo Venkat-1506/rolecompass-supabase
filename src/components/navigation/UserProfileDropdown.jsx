@@ -2,16 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useApp } from '../../app/providers/AppProviders.jsx';
 import { Avatar } from '../ui/Avatar.jsx';
-import {
-  User,
-  FileText,
-  Briefcase,
-  Settings,
-  LogOut,
-  ChevronDown,
-  Bookmark,
-  Send,
-} from 'lucide-react';
+import { User, FileText, Settings, LogOut, ChevronDown, Bookmark } from 'lucide-react';
 
 const itemStyle = {
   display: 'flex',
@@ -206,7 +197,7 @@ export function UserProfileDropdown() {
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
             <Link to="/candidate/profile" onClick={() => setIsOpen(false)} style={itemStyle}>
-              <User size={16} color="#059669" /> Profile & Settings
+              <User size={16} color="#059669" /> Profile
             </Link>
             <Link to="/candidate/resume" onClick={() => setIsOpen(false)} style={itemStyle}>
               <FileText size={16} color="#0284c7" /> My Resume
@@ -214,14 +205,8 @@ export function UserProfileDropdown() {
             <Link to="/candidate/saved-jobs" onClick={() => setIsOpen(false)} style={itemStyle}>
               <Bookmark size={16} color="#d97706" /> Saved Jobs
             </Link>
-            <Link to="/candidate/applications" onClick={() => setIsOpen(false)} style={itemStyle}>
-              <Send size={16} color="#059669" /> Applications
-            </Link>
             <Link to="/candidate/preferences" onClick={() => setIsOpen(false)} style={itemStyle}>
-              <Settings size={16} color="#64748b" /> Career Preferences
-            </Link>
-            <Link to="/candidate/roles" onClick={() => setIsOpen(false)} style={itemStyle}>
-              <Briefcase size={16} color="#7b2cbf" /> Job Match & Skill Gaps
+              <Settings size={16} color="#64748b" /> Settings & Preference
             </Link>
           </div>
 

@@ -5,7 +5,8 @@ import { Section } from '../../components/layout/Section.jsx';
 import { OnboardingProgress } from '../../components/onboarding/OnboardingProgress.jsx';
 import { useApp } from '../../app/providers/AppProviders.jsx';
 import {
-  uploadResumeToSupabase,
+  formatResumeFileSize,
+  uploadResume,
   validateResumeFile,
 } from '../../services/resume/resumeStorageService.js';
 import {
@@ -21,6 +22,7 @@ export function ResumeUpload() {
   const navigate = useNavigate();
   const { setResumeData, updateOnboardingStep, currentUser, isSupabaseConfigured } = useApp();
   const fileInputRef = useRef(null);
+  const submittingRef = useRef(false);
 
   const [selectedFile, setSelectedFile] = useState(() => {
     if (currentUser?.resume?.fileName) {
@@ -38,14 +40,6 @@ export function ResumeUpload() {
   const [isUploading, setIsUploading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  const formatFileSize = (bytes) => {
-    if (bytes === 0) return '0 Bytes';
-    const k = 1024;
-    const sizes = ['Bytes', 'KB', 'MB', 'GB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
-  };
-
   const validateAndProcessFile = (file) => {
     setErrorMsg('');
     if (!file) return;
@@ -59,7 +53,7 @@ export function ResumeUpload() {
     setSelectedFile({
       rawFile: file,
       name: file.name,
-      size: formatFileSize(file.size),
+      size: formatResumeFileSize(file.size),
       sizeBytes: file.size,
       mimeType: validation.mimeType,
       ready: true,
@@ -97,30 +91,19 @@ export function ResumeUpload() {
       return;
     }
 
-    const isSupabaseUser = currentUser.id && !String(currentUser.id).startsWith('user-');
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setIsUploading(true);
     setErrorMsg('');
 
     try {
+      const isSupabaseUser = currentUser.id && !String(currentUser.id).startsWith('user-');
       if (isSupabaseConfigured && isSupabaseUser && selectedFile.rawFile) {
-        const uploaded = await uploadResumeToSupabase({
-          file: selectedFile.rawFile,
-          userId: currentUser.id,
-        });
-        setResumeData({
-          id: uploaded.id,
-          bucket: uploaded.bucket,
-          storagePath: uploaded.storagePath,
-          fileName: uploaded.fileName,
-          originalFileName: uploaded.originalFileName,
-          fileSize: formatFileSize(uploaded.fileSizeBytes),
-          fileSizeBytes: uploaded.fileSizeBytes,
-          mimeType: uploaded.mimeType,
-          status: uploaded.status,
-          uploadedAt: uploaded.uploadedAt,
-          analysisType: uploaded.analysisType,
-          isDemoExtraction: false,
-        });
+        const uploaded = await uploadResume(selectedFile.rawFile);
+        setResumeData(uploaded);
+        updateOnboardingStep('processing');
+        navigate('/onboarding/resume-processing', { state: { resumeId: uploaded.id } });
+        return;
       } else {
         setResumeData({
           ...(currentUser.resume || {}),
@@ -130,6 +113,12 @@ export function ResumeUpload() {
           mimeType: selectedFile.mimeType,
           uploadedAt: new Date().toISOString(),
           status: 'uploaded',
+          parseStatus: 'demo',
+          parsedAt: '',
+          extractedData: null,
+          parseError: '',
+          analysisType: 'demo-selection',
+          isDemoExtraction: true,
         });
       }
 
@@ -138,6 +127,7 @@ export function ResumeUpload() {
     } catch (error) {
       setErrorMsg(error?.message || 'Unable to upload your resume. Please try again.');
     } finally {
+      submittingRef.current = false;
       setIsUploading(false);
     }
   };
@@ -151,7 +141,7 @@ export function ResumeUpload() {
         <input
           type="file"
           ref={fileInputRef}
-          accept=".pdf,.doc,.docx"
+          accept=".pdf,.docx"
           onChange={handleFileChange}
           disabled={isUploading}
           style={{ display: 'none' }}
@@ -293,7 +283,7 @@ export function ResumeUpload() {
                 borderRadius: '8px',
               }}
             >
-              Supported Formats: PDF, DOC, DOCX (Max 10MB)
+              Supported Formats: PDF, DOCX (Max 10MB)
             </div>
           </div>
 

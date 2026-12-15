@@ -49,6 +49,7 @@ import {
   X,
 } from 'lucide-react';
 import '../../styles/glass.css';
+import '../../styles/candidate-profile.css';
 
 export function CandidateProfilePage() {
   const [searchParams] = useSearchParams();
@@ -405,9 +406,9 @@ export function CandidateProfilePage() {
   };
 
   return (
-    <Section py="8">
+    <Section py="4" className="rc-profile-page">
       <PageContainer size="lg">
-        <Stack gap="8">
+        <Stack gap="4">
           {/* 1. EDITORIAL HEADER BANNER & PROFILE COMPLETED METRIC */}
           <div className="rc-candidate-header-banner">
             <div
@@ -424,8 +425,8 @@ export function CandidateProfilePage() {
                   name={contactDetails.fullName || candidateName}
                   size="lg"
                   style={{
-                    width: '84px',
-                    height: '84px',
+                    width: '64px',
+                    height: '64px',
                     boxShadow: '0 8px 24px rgba(5, 150, 105, 0.2)',
                   }}
                 />
@@ -557,23 +558,12 @@ export function CandidateProfilePage() {
           )}
 
           {/* MAIN 2-COLUMN DETAILED PROFILE LAYOUT */}
-          <Grid cols="responsive-3" gap="6">
-            {/* LEFT 2 COLUMNS: DETAILED SECTIONS */}
-            <div className="rc-col-span-2-desktop">
-              <Stack gap="6">
+          <Grid cols={1} gap="4" className="rc-profile-layout">
+            {/* LEFT COLUMN: DETAILED SECTIONS */}
+            <div className="rc-profile-main">
+              <Stack gap="4" className="rc-profile-sections">
                 {/* 1. PERSONAL & CONTACT DETAILS */}
-                <div
-                  style={{
-                    background: 'rgba(255, 255, 255, 0.48)',
-                    backdropFilter: 'blur(22px)',
-                    WebkitBackdropFilter: 'blur(22px)',
-                    borderRadius: '20px',
-                    padding: '26px',
-                    border: '1px solid rgba(255, 255, 255, 0.75)',
-                    boxShadow:
-                      '0 10px 30px 0 rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.85)',
-                  }}
-                >
+                <div className="rc-profile-card rc-profile-personal-card">
                   <Stack gap="4">
                     <Cluster justify="between" align="center">
                       <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -718,19 +708,9 @@ export function CandidateProfilePage() {
                   </Stack>
                 </div>
 
-                {/* 2. WORK EXPERIENCE & INTERNSHIPS */}
-                <div
-                  style={{
-                    background: 'rgba(255, 255, 255, 0.48)',
-                    backdropFilter: 'blur(22px)',
-                    WebkitBackdropFilter: 'blur(22px)',
-                    borderRadius: '20px',
-                    padding: '26px',
-                    border: '1px solid rgba(255, 255, 255, 0.75)',
-                    boxShadow:
-                      '0 10px 30px 0 rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.85)',
-                  }}
-                >
+                <div className="rc-profile-pair">
+                  {/* 2. WORK EXPERIENCE & INTERNSHIPS */}
+                <div className="rc-profile-card">
                   <Stack gap="4">
                     <Cluster justify="between" align="center">
                       <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -882,6 +862,7 @@ export function CandidateProfilePage() {
                       </Stack>
                     ) : (
                       <div
+                        className="rc-profile-empty-box"
                         style={{
                           border: '2px dashed #cbd5e1',
                           borderRadius: '16px',
@@ -940,18 +921,7 @@ export function CandidateProfilePage() {
                 </div>
 
                 {/* 3. KEY PROJECTS & PORTFOLIO SHOWCASE */}
-                <div
-                  style={{
-                    background: 'rgba(255, 255, 255, 0.48)',
-                    backdropFilter: 'blur(22px)',
-                    WebkitBackdropFilter: 'blur(22px)',
-                    borderRadius: '20px',
-                    padding: '26px',
-                    border: '1px solid rgba(255, 255, 255, 0.75)',
-                    boxShadow:
-                      '0 10px 30px 0 rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.85)',
-                  }}
-                >
+                <div className="rc-profile-card">
                   <Stack gap="4">
                     <Cluster justify="between" align="center">
                       <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -1125,6 +1095,7 @@ export function CandidateProfilePage() {
                       </Grid>
                     ) : (
                       <div
+                        className="rc-profile-empty-box"
                         style={{
                           border: '2px dashed #cbd5e1',
                           borderRadius: '16px',
@@ -1182,19 +1153,11 @@ export function CandidateProfilePage() {
                   </Stack>
                 </div>
 
-                {/* 4. TECHNICAL & SOFT SKILLS */}
-                <div
-                  style={{
-                    background: 'rgba(255, 255, 255, 0.48)',
-                    backdropFilter: 'blur(22px)',
-                    WebkitBackdropFilter: 'blur(22px)',
-                    borderRadius: '20px',
-                    padding: '26px',
-                    border: '1px solid rgba(255, 255, 255, 0.75)',
-                    boxShadow:
-                      '0 10px 30px 0 rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.85)',
-                  }}
-                >
+                </div>
+
+                <div className="rc-profile-pair">
+                  {/* 4. TECHNICAL & SOFT SKILLS */}
+                <div className="rc-profile-card">
                   <Stack gap="4">
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                       <div
@@ -1259,18 +1222,7 @@ export function CandidateProfilePage() {
                 </div>
 
                 {/* 5. EDUCATION BACKGROUND */}
-                <div
-                  style={{
-                    background: 'rgba(255, 255, 255, 0.48)',
-                    backdropFilter: 'blur(22px)',
-                    WebkitBackdropFilter: 'blur(22px)',
-                    borderRadius: '20px',
-                    padding: '26px',
-                    border: '1px solid rgba(255, 255, 255, 0.75)',
-                    boxShadow:
-                      '0 10px 30px 0 rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.85)',
-                  }}
-                >
+                <div className="rc-profile-card">
                   <Stack gap="4">
                     <Cluster justify="between" align="center">
                       <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -1425,19 +1377,11 @@ export function CandidateProfilePage() {
                   </Stack>
                 </div>
 
-                {/* 6. CERTIFICATIONS & INDUSTRY CREDENTIALS */}
-                <div
-                  style={{
-                    background: 'rgba(255, 255, 255, 0.48)',
-                    backdropFilter: 'blur(22px)',
-                    WebkitBackdropFilter: 'blur(22px)',
-                    borderRadius: '20px',
-                    padding: '26px',
-                    border: '1px solid rgba(255, 255, 255, 0.75)',
-                    boxShadow:
-                      '0 10px 30px 0 rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.85)',
-                  }}
-                >
+                </div>
+
+                <div className="rc-profile-pair">
+                  {/* 6. CERTIFICATIONS & INDUSTRY CREDENTIALS */}
+                <div className="rc-profile-card">
                   <Stack gap="4">
                     <Cluster justify="between" align="center">
                       <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -1566,23 +1510,15 @@ export function CandidateProfilePage() {
                           </button>
                         </div>
                       ))}
+                      {certifications.length === 0 && (
+                        <p className="rc-profile-empty">No certifications added yet.</p>
+                      )}
                     </div>
                   </Stack>
                 </div>
 
                 {/* 7. LANGUAGES & COMMUNICATION */}
-                <div
-                  style={{
-                    background: 'rgba(255, 255, 255, 0.48)',
-                    backdropFilter: 'blur(22px)',
-                    WebkitBackdropFilter: 'blur(22px)',
-                    borderRadius: '20px',
-                    padding: '26px',
-                    border: '1px solid rgba(255, 255, 255, 0.75)',
-                    boxShadow:
-                      '0 10px 30px 0 rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.85)',
-                  }}
-                >
+                <div className="rc-profile-card">
                   <Stack gap="4">
                     <Cluster justify="between" align="center">
                       <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -1697,27 +1633,20 @@ export function CandidateProfilePage() {
                           </button>
                         </div>
                       ))}
+                      {languages.length === 0 && (
+                        <p className="rc-profile-empty">No languages added yet.</p>
+                      )}
                     </div>
                   </Stack>
+                </div>
                 </div>
               </Stack>
             </div>
 
             {/* RIGHT COLUMN: RESUME CARD, COMPLETION RATE & READINESS CHECK */}
-            <Stack gap="6">
+            <Stack gap="4" className="rc-profile-sidebar">
               {/* PRIMARY RESUME DOCUMENT CARD */}
-              <div
-                style={{
-                  background: 'rgba(255, 255, 255, 0.48)',
-                  backdropFilter: 'blur(22px)',
-                  WebkitBackdropFilter: 'blur(22px)',
-                  borderRadius: '20px',
-                  padding: '24px',
-                  border: '1px solid rgba(255, 255, 255, 0.75)',
-                  boxShadow:
-                    '0 10px 30px 0 rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.85)',
-                }}
-              >
+              <div className="rc-profile-card rc-profile-resume-card">
                 <Stack gap="4">
                   <div
                     style={{
@@ -1744,6 +1673,7 @@ export function CandidateProfilePage() {
                   </div>
 
                   <div
+                    className="rc-profile-file-panel"
                     style={{
                       background:
                         'linear-gradient(135deg, rgba(248, 250, 252, 0.95) 0%, rgba(241, 245, 249, 0.85) 100%)',
@@ -1834,18 +1764,7 @@ export function CandidateProfilePage() {
               </div>
 
               {/* PROFILE COMPLETION METER */}
-              <div
-                style={{
-                  background: 'rgba(255, 255, 255, 0.48)',
-                  backdropFilter: 'blur(22px)',
-                  WebkitBackdropFilter: 'blur(22px)',
-                  borderRadius: '20px',
-                  padding: '24px',
-                  border: '1px solid rgba(255, 255, 255, 0.75)',
-                  boxShadow:
-                    '0 10px 30px 0 rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.85)',
-                }}
-              >
+              <div className="rc-profile-card rc-profile-completion-card">
                 <Stack gap="3">
                   <Cluster justify="between" align="center">
                     <h4 style={{ fontSize: '1rem', fontWeight: 800, color: '#0f172a', margin: 0 }}>
@@ -1867,6 +1786,7 @@ export function CandidateProfilePage() {
 
               {/* INTEGRATED RESUME READINESS CHECK CARD */}
               <AtsTesterCard
+                className="rc-profile-ats"
                 candidateUser={{ personal, education, experience, projects, skills, resume }}
               />
             </Stack>

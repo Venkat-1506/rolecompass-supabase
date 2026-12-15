@@ -17,7 +17,6 @@ import {
   FileText,
   Sparkles,
   Lock,
-  Upload,
   Check,
   MapPin,
   Edit3,
@@ -35,6 +34,7 @@ const WIZARD_STEPS = [
 export function ApplicationModal({ job, isOpen, onClose }) {
   const {
     isAuthenticated,
+    currentUser,
     candidateUser,
     submitApplication,
     companies,
@@ -59,17 +59,18 @@ export function ApplicationModal({ job, isOpen, onClose }) {
     portfolioUrl:
       candidateUser?.personal?.portfolioUrl ||
       candidateUser?.personal?.githubUrl ||
-      'https://github.com/arjunverma',
+      currentUser?.profile?.links?.github ||
+      '',
     departmentAnswer1: '',
     departmentAnswer2: '',
     coverNote: '',
   });
   const [eSigned, setESigned] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [resumeName, setResumeName] = useState(
-    candidateUser?.resume?.fileName || 'Arjun_Verma_Resume_2026.pdf',
-  );
-  const [resumeSize, setResumeSize] = useState('2.4 MB PDF');
+  const activeResume = candidateUser?.resume || currentUser?.resume || null;
+  const resumeName =
+    activeResume?.originalFileName || activeResume?.fileName || 'No resume uploaded';
+  const resumeSize = activeResume?.fileSize || 'Not available';
   const [submittedAppId, setSubmittedAppId] = useState('');
   const [submitError, setSubmitError] = useState('');
 
@@ -91,13 +92,12 @@ export function ApplicationModal({ job, isOpen, onClose }) {
   };
   const fitData = getJobFit
     ? getJobFit(job.id)
-    : { fitScore: 82, matchedSkills: [], missingRequiredSkills: [], skillGaps: [] };
+    : { fitScore: 0, matchedSkills: [], missingRequiredSkills: [], skillGaps: [] };
   const profileCompletion = calculateProfileCompletion
     ? calculateProfileCompletion(candidateUser)
-    : 85;
+    : 0;
 
-  // Auto-seed expected CTC from job range if available
-  const defaultCtc = job.salary ? job.salary.split('(')[0].trim() : '₹18 - ₹22 LPA';
+  const defaultCtc = job.salary ? job.salary.split('(')[0].trim() : '';
 
   const handleAuthStep = () => {
     handleClose();
@@ -116,6 +116,7 @@ export function ApplicationModal({ job, isOpen, onClose }) {
             ...answers,
             expectedCtc: answers.expectedCtc || defaultCtc,
             resumeName,
+            resumeId: activeResume?.id || null,
           },
         });
         setIsSubmitting(false);
@@ -135,16 +136,6 @@ export function ApplicationModal({ job, isOpen, onClose }) {
     setStep(isAuthenticated ? 1 : 0);
     setESigned(false);
     if (onClose) onClose();
-  };
-
-  const handleResumeReplace = (e) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      setResumeName(file.name);
-      setResumeSize(
-        `${(file.size / (1024 * 1024)).toFixed(1)} MB ${file.name.split('.').pop().toUpperCase()}`,
-      );
-    }
   };
 
   // AI Pitch Prompt Generator Templates
@@ -539,15 +530,17 @@ export function ApplicationModal({ job, isOpen, onClose }) {
                   boxShadow: '0 4px 12px rgba(5, 150, 105, 0.25)',
                 }}
               >
-                {candidateUser?.personal?.fullName?.slice(0, 2).toUpperCase() || 'AV'}
+                {(candidateUser?.personal?.fullName || currentUser?.fullName || '?')
+                  .slice(0, 2)
+                  .toUpperCase()}
               </div>
               <div style={{ flex: 1 }}>
                 <h4 style={{ fontSize: '1.1rem', fontWeight: 800, color: '#0f172a', margin: 0 }}>
-                  {candidateUser?.personal?.fullName || 'Arjun Verma'}
+                  {candidateUser?.personal?.fullName || currentUser?.fullName || 'Candidate'}
                 </h4>
                 <p style={{ fontSize: '0.85rem', color: '#64748b', margin: '2px 0 0' }}>
-                  {candidateUser?.personal?.title || 'Aspiring Software Candidate'} •{' '}
-                  {candidateUser?.personal?.email || 'arjun.verma@rolecompass.demo'}
+                  {candidateUser?.personal?.title || 'Profile not completed'} •{' '}
+                  {candidateUser?.personal?.email || currentUser?.email || 'Email not added'}
                 </p>
               </div>
               <Badge variant="success">Candidate Demo</Badge>
@@ -603,7 +596,7 @@ export function ApplicationModal({ job, isOpen, onClose }) {
                     color: '#0f172a',
                   }}
                 >
-                  {candidateUser.personal?.fullName || 'Arjun Verma'}
+                  {candidateUser.personal?.fullName || currentUser?.fullName || 'Candidate'}
                 </h3>
                 <p
                   className="rc-small"
@@ -621,11 +614,13 @@ export function ApplicationModal({ job, isOpen, onClose }) {
                     color: '#64748b',
                   }}
                 >
-                  <span>{candidateUser.personal?.email || 'arjun.verma@rolecompass.demo'}</span>
+                  <span>
+                    {candidateUser.personal?.email || currentUser?.email || 'Email not added'}
+                  </span>
                   <span>•</span>
                   <span>{candidateUser.personal?.phone || 'Phone not added'}</span>
                   <span>•</span>
-                  <span>{candidateUser.personal?.location || 'Bengaluru, Karnataka'}</span>
+                  <span>{candidateUser.personal?.location || 'Location not added'}</span>
                 </div>
               </div>
 
@@ -719,20 +714,27 @@ export function ApplicationModal({ job, isOpen, onClose }) {
                     <span>•</span>
                     <span
                       style={{
-                        color: '#059669',
+                        color: activeResume ? '#059669' : '#b45309',
                         fontWeight: 700,
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: '3px',
                       }}
                     >
-                      <Check size={12} /> Local demo resume
+                      {activeResume ? (
+                        <>
+                          <Check size={12} /> Stored resume
+                        </>
+                      ) : (
+                        'No resume uploaded'
+                      )}
                     </span>
                   </div>
                 </div>
               </div>
-              <label
-                className="rc-app-resume-label"
+              <Link
+                to="/candidate/resume"
+                onClick={handleClose}
                 style={{
                   fontSize: '0.82rem',
                   fontWeight: 700,
@@ -741,21 +743,15 @@ export function ApplicationModal({ job, isOpen, onClose }) {
                   border: '1px solid #a7f3d0',
                   padding: '8px 16px',
                   borderRadius: '10px',
-                  cursor: 'pointer',
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '6px',
                   boxShadow: '0 2px 6px rgba(5, 150, 105, 0.08)',
+                  textDecoration: 'none',
                 }}
               >
-                <Upload size={14} /> Change Resume
-                <input
-                  type="file"
-                  accept=".pdf,.docx"
-                  onChange={handleResumeReplace}
-                  style={{ display: 'none' }}
-                />
-              </label>
+                <Edit3 size={14} /> {activeResume ? 'Manage Resume' : 'Upload Resume'}
+              </Link>
             </div>
           </div>
 
@@ -1278,8 +1274,8 @@ export function ApplicationModal({ job, isOpen, onClose }) {
                   Applicant:
                 </span>
                 <span style={{ fontSize: '0.92rem', fontWeight: 800, color: '#0f172a' }}>
-                  {candidateUser.personal?.fullName || 'Arjun Verma'} (
-                  {candidateUser.personal?.email})
+                  {candidateUser.personal?.fullName || currentUser?.fullName || 'Candidate'} (
+                  {candidateUser.personal?.email || currentUser?.email || 'Email not added'})
                 </span>
               </div>
               <div

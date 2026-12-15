@@ -47,9 +47,14 @@ describe('candidate navigation', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'User profile menu' }));
 
-    expect(await screen.findByRole('link', { name: 'Profile & Settings' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Profile' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'My Resume' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Saved Jobs' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Settings & Preference' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Applications' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: 'Job Match & Skill Gaps' }),
+    ).not.toBeInTheDocument();
   });
 
   it('retains profile, resume, and saved jobs in the mobile More drawer', () => {
@@ -61,8 +66,9 @@ describe('candidate navigation', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'More candidate destinations' }));
 
-    expect(screen.getByRole('link', { name: 'Profile & Settings' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Profile' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'My Resume' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Saved Jobs' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Settings & Preference' })).toBeInTheDocument();
   });
 });

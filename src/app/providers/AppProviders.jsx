@@ -1,4 +1,12 @@
-﻿import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+﻿import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { mockCandidateUser } from '../../data/users.js';
 import { mockCompanies } from '../../data/companies.js';
 import { mockRoles } from '../../data/roles.js';
@@ -26,6 +34,7 @@ import {
   signUpWithSupabase,
   subscribeToSupabaseAuth,
   updateSupabaseAccount,
+  deleteSupabaseAccount,
 } from '../../services/auth/supabaseAuthService.js';
 import {
   hydrateCandidateState,
@@ -40,6 +49,12 @@ import {
   saveApplications,
 } from '../../services/applications/applicationsService.js';
 import { calculateProfileCompletion } from '../../services/profile/profileService.js';
+import { buildProfileFromExtraction } from '../../services/resume/resumeExtractionService.js';
+import {
+  normalizeRoleMatchInsights,
+  requestRoleMatches,
+} from '../../services/resume/roleMatchService.js';
+import { EMPTY_RESUME, getActiveResume } from '../../services/resume/resumeStorageService.js';
 
 const AppContext = createContext(null);
 
@@ -105,6 +120,31 @@ function uniqueById(items = []) {
     seen.add(item.id);
     return true;
   });
+}
+
+function uniqueStrings(values = []) {
+  const seen = new Set();
+  return values.filter((value) => {
+    const text = String(value || '').trim();
+    if (!text) return false;
+    const key = text.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function mergeExtractedProfile(profile, extraction, appliedAt) {
+  const existing = profile && typeof profile === 'object' ? profile : {};
+  const extracted = buildProfileFromExtraction(extraction, existing);
+  return {
+    ...existing,
+    ...extracted,
+    personal: { ...(existing.personal || {}), ...(extracted.personal || {}) },
+    preferences: { ...(existing.preferences || {}), ...(extracted.preferences || {}) },
+    links: { ...(existing.links || {}), ...(extracted.links || {}) },
+    resumeExtractionAppliedAt: appliedAt || existing.resumeExtractionAppliedAt || '',
+  };
 }
 
 function getSavedJobsKey(userId) {
@@ -173,6 +213,57 @@ export function AppProviders({ children }) {
     showToast._t = window.setTimeout(() => setToast(null), 3600);
   }, []);
 
+  const withActiveResume = useCallback(
+    async (account) => {
+      if (!account?.id || !supabaseEnabled || String(account.id).startsWith('user-'))
+        return account;
+
+      try {
+        const activeResume = await getActiveResume();
+        const hydratedAccount = {
+          ...account,
+          resume: activeResume || { ...EMPTY_RESUME },
+        };
+
+        if (activeResume?.extractedData) {
+          const existingProfile = hydratedAccount.profile || {};
+          const appliedAt = existingProfile.resumeExtractionAppliedAt || new Date().toISOString();
+          const before = JSON.stringify(existingProfile);
+
+          // Re-merge on load so older extracted resumes gain title/bio/link fields
+          // that were missing when they were first applied. Existing values win.
+          hydratedAccount.profile = mergeExtractedProfile(
+            existingProfile,
+            activeResume.extractedData,
+            appliedAt,
+          );
+          const profileChanged = JSON.stringify(hydratedAccount.profile) !== before;
+
+          if (!hydratedAccount.resume?.extractionAppliedAt) {
+            hydratedAccount.resume = {
+              ...activeResume,
+              extractionAppliedAt: appliedAt,
+            };
+          }
+
+          if (profileChanged || !existingProfile.resumeExtractionAppliedAt) {
+            updateSupabaseAccount(hydratedAccount, {
+              data: { learning_view_mode: storageService.get('learning_view_mode', 'focused') },
+            }).catch((error) => {
+              showToast('error', error?.message || 'Unable to save extracted profile details.');
+            });
+          }
+        }
+
+        return hydratedAccount;
+      } catch (error) {
+        showToast('error', error?.message || 'Unable to load your active resume.');
+        return { ...account, resume: { ...EMPTY_RESUME } };
+      }
+    },
+    [showToast, supabaseEnabled],
+  );
+
   useEffect(() => {
     if (!supabaseEnabled) {
       setIsHydrating(false);
@@ -198,9 +289,12 @@ export function AppProviders({ children }) {
       }
       if (cancelled || !loaded?.account) return;
 
-      setCurrentUser(loaded.account);
+      const hydratedAccount = await withActiveResume(loaded.account);
+      if (cancelled || !hydratedAccount) return;
+
+      setCurrentUser(hydratedAccount);
       setIsAuthenticated(true);
-      saveSession(loaded.account);
+      saveSession(hydratedAccount);
 
       if (loaded.preferences?.target_role) {
         setTargetRoleTitle(loaded.preferences.target_role);
@@ -235,7 +329,7 @@ export function AppProviders({ children }) {
       cancelled = true;
       subscription.unsubscribe();
     };
-  }, [supabaseEnabled, showToast]);
+  }, [supabaseEnabled, showToast, withActiveResume]);
 
   useEffect(() => {
     const key = getSavedJobsKey(currentUser?.id);
@@ -300,7 +394,7 @@ export function AppProviders({ children }) {
         return { requiresConfirmation: true, email: trimmedEmail };
       }
 
-      const account = sanitizeAccount(result.account);
+      const account = sanitizeAccount(await withActiveResume(result.account));
       persistAccounts([...accounts.filter((a) => a.id !== account.id), account]);
       setCurrentUser(account);
       setIsAuthenticated(true);
@@ -327,7 +421,7 @@ export function AppProviders({ children }) {
   const login = async ({ email, password }) => {
     if (supabaseEnabled) {
       const result = await signInWithSupabase({ email, password });
-      const account = sanitizeAccount(result.account);
+      const account = sanitizeAccount(await withActiveResume(result.account));
       setCurrentUser(account);
       setIsAuthenticated(true);
       const saved = saveSession(account);
@@ -641,9 +735,167 @@ export function AppProviders({ children }) {
     });
   };
 
+  const applyResumeExtraction = (extraction, resumeMetadata = null) => {
+    if (!currentUser) return null;
+    const appliedAt = resumeMetadata?.extractionAppliedAt || new Date().toISOString();
+    const updated = {
+      ...currentUser,
+      profile: mergeExtractedProfile(currentUser.profile, extraction, appliedAt),
+      resume: resumeMetadata
+        ? {
+            ...(currentUser.resume || {}),
+            ...resumeMetadata,
+            extractionAppliedAt: appliedAt,
+          }
+        : { ...(currentUser.resume || {}), extractionAppliedAt: appliedAt },
+    };
+    return persistActiveUser(updated);
+  };
+
+  const applyRoleInsights = (insights) => {
+    if (!currentUser) return null;
+    const normalized = normalizeRoleMatchInsights(insights, roles);
+    const profile = currentUser.profile || {};
+    const existingPrefs = profile.preferences || {};
+    const top = normalized.matches[0] || null;
+    const suggestedRoles = normalized.preferences.desiredRoles;
+    const desiredRoles = uniqueStrings([
+      ...suggestedRoles,
+      ...(existingPrefs.desiredRoles || []),
+    ]).slice(0, 12);
+
+    const updated = {
+      ...currentUser,
+      profile: {
+        ...profile,
+        preferences: {
+          ...existingPrefs,
+          desiredRoles,
+          preferredRoles: uniqueStrings([
+            ...desiredRoles,
+            ...(existingPrefs.preferredRoles || []),
+          ]).slice(0, 12),
+          preferredLocations: uniqueStrings([
+            ...normalized.preferences.preferredLocations,
+            ...(existingPrefs.preferredLocations || []),
+          ]).slice(0, 12),
+          workModes: uniqueStrings([
+            ...(normalized.preferences.workMode ? [normalized.preferences.workMode] : []),
+            ...(existingPrefs.workModes || []),
+          ]).slice(0, 6),
+          workMode: normalized.preferences.workMode || existingPrefs.workMode || '',
+          employmentType: normalized.preferences.employmentType || existingPrefs.employmentType || '',
+          targetSalaryRange:
+            normalized.preferences.targetSalaryRange || existingPrefs.targetSalaryRange || '',
+        },
+        roleProfile: {
+          ...(profile.roleProfile || {}),
+          primaryTarget: top?.title || profile.roleProfile?.primaryTarget || '',
+          targetRoleId: top?.roleId || profile.roleProfile?.targetRoleId || '',
+          recommendedRoles: normalized.matches.map((match) => ({
+            roleId: match.roleId,
+            title: match.title,
+            category: match.category,
+            fitScore: match.fitScore,
+            reason: match.reason,
+          })),
+          roleMatchAppliedAt: new Date().toISOString(),
+          roleMatchSummary: normalized.summary,
+        },
+      },
+    };
+
+    const result = persistActiveUser(updated);
+
+    if (top) {
+      const titles = normalized.matches.map((match) => match.title);
+      setTargetRoleTitle(top.title);
+      setTargetedRoleTitles(titles);
+      storageService.set('target_role', top.title);
+      storageService.set('targeted_roles', titles);
+
+      if (supabaseEnabled && !String(currentUser.id).startsWith('user-')) {
+        updateSupabaseAccount(updated, {
+          targetRole: top.title,
+          targetedRoles: titles,
+          data: { learning_view_mode: storageService.get('learning_view_mode', 'focused') },
+        })
+          .then((syncResult) => {
+            if (syncResult?.ok === false) {
+              showToast('error', syncResult.error || 'Unable to save role matches to Supabase.');
+            }
+          })
+          .catch((error) => {
+            showToast('error', error?.message || 'Unable to save role matches to Supabase.');
+          });
+      }
+
+      showToast('success', `Resume matched to ${top.title}. Career preferences updated.`);
+    }
+
+    return result;
+  };
+
+  const roleMatchRef = useRef(null);
+  const applyRoleInsightsRef = useRef(null);
+  applyRoleInsightsRef.current = applyRoleInsights;
+
+  useEffect(() => {
+    const extraction = currentUser?.resume?.extractedData;
+    if (!extraction || !currentUser?.profile?.resumeExtractionAppliedAt) return;
+    if (currentUser.profile.roleMatchAppliedAt) return;
+
+    const signature = [
+      currentUser.id,
+      currentUser.resume?.id || '',
+      extraction.extractedAt || '',
+      extraction.sourceResumeId || '',
+    ].join('|');
+    if (roleMatchRef.current === signature) return;
+    roleMatchRef.current = signature;
+
+    requestRoleMatches(extraction, roles)
+      .then((insights) => applyRoleInsightsRef.current?.(insights))
+      .catch((error) => {
+        roleMatchRef.current = null;
+        showToast('error', error?.message || 'Unable to match roles from your resume.');
+      });
+  }, [currentUser, roles, showToast]);
+
+  const refreshRoleMatches = () => {
+    const extraction = currentUser?.resume?.extractedData;
+    if (!extraction) return Promise.resolve(null);
+    roleMatchRef.current = null;
+    return requestRoleMatches(extraction, roles)
+      .then((insights) => applyRoleInsights(insights))
+      .catch((error) => {
+        showToast('error', error?.message || 'Unable to match roles from your resume.');
+        return null;
+      });
+  };
+
   const completeProfile = () => {
     if (!currentUser) return;
     persistActiveUser({ ...currentUser, profileCompleted: true, onboardingStep: 'complete' });
+  };
+
+  const deleteProfileCompletely = async () => {
+    if (supabaseEnabled && currentUser?.id && !String(currentUser.id).startsWith('user-')) {
+      const result = await deleteSupabaseAccount();
+      if (result?.ok === false) {
+        throw new Error(result.error || 'Unable to delete your profile from Supabase.');
+      }
+    }
+
+    storageService.clearScoped();
+    setAccounts([]);
+    setCurrentUser(null);
+    setIsAuthenticated(false);
+    setSavedJobs([]);
+    setApplications([]);
+    setTargetRoleTitle(null);
+    setTargetedRoleTitles([]);
+    return { ok: true };
   };
 
   const getJobFit = (jobId) => {
@@ -898,7 +1150,11 @@ export function AppProviders({ children }) {
     calculateProfileCompletion: (candidateObj = null) =>
       calculateProfileCompletion(candidateObj || candidateUser),
     setResumeData,
+    applyResumeExtraction,
+    applyRoleInsights,
+    refreshRoleMatches,
     completeProfile,
+    deleteProfileCompletely,
     jobs,
     companies,
     roles,

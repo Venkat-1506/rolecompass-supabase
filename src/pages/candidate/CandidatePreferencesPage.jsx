@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { PageContainer } from '../../components/layout/PageContainer.jsx';
 import { Section } from '../../components/layout/Section.jsx';
 import { Stack } from '../../components/layout/Stack.jsx';
@@ -8,6 +9,7 @@ import { Button } from '../../components/ui/Button.jsx';
 import { Input } from '../../components/ui/Input.jsx';
 import { Tag } from '../../components/ui/Tag.jsx';
 import { Toast } from '../../components/ui/Toast.jsx';
+import { Modal } from '../../components/ui/Modal.jsx';
 import { useApp } from '../../app/providers/AppProviders.jsx';
 import {
   Save,
@@ -22,11 +24,14 @@ import {
   Bell,
   Eye,
   Zap,
+  Trash2,
+  AlertTriangle,
 } from 'lucide-react';
 import '../../styles/glass.css';
 
 export function CandidatePreferencesPage() {
-  const { candidateUser, updateProfile } = useApp();
+  const navigate = useNavigate();
+  const { candidateUser, updateProfile, deleteProfileCompletely } = useApp();
   const prefs = candidateUser.careerPreferences || {};
 
   // Standardize salary default from bloated zeros to LPA notation
@@ -44,6 +49,9 @@ export function CandidatePreferencesPage() {
   const [newRoleInput, setNewRoleInput] = useState('');
   const [newLocInput, setNewLocInput] = useState('');
   const [toastMsg, setToastMsg] = useState(null);
+  const [deleteStep, setDeleteStep] = useState(0);
+  const [deleteError, setDeleteError] = useState('');
+  const [isDeleting, setIsDeleting] = useState(false);
 
   // Notification & Visibility Toggles
   const [emailAlerts, setEmailAlerts] = useState(true);
@@ -93,6 +101,26 @@ export function CandidatePreferencesPage() {
     });
     setToastMsg('Career preferences & job search settings saved successfully!');
     setTimeout(() => setToastMsg(null), 3000);
+  };
+
+  const closeDeleteModal = () => {
+    if (isDeleting) return;
+    setDeleteStep(0);
+    setDeleteError('');
+  };
+
+  const handleDeleteProfile = async () => {
+    setIsDeleting(true);
+    setDeleteError('');
+    try {
+      await deleteProfileCompletely();
+      setDeleteStep(0);
+      navigate('/login', { replace: true });
+    } catch (error) {
+      setDeleteError(error?.message || 'Unable to delete your profile.');
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   const addRole = (roleToAdd) => {
@@ -824,6 +852,107 @@ export function CandidatePreferencesPage() {
               Save Preferences
             </Button>
           </div>
+
+          {/* 6. DELETE PROFILE */}
+          <div
+            style={{
+              background: 'rgba(254, 242, 242, 0.72)',
+              backdropFilter: 'blur(22px)',
+              WebkitBackdropFilter: 'blur(22px)',
+              borderRadius: '20px',
+              padding: '24px 28px',
+              border: '1px solid rgba(254, 202, 202, 0.9)',
+              boxShadow: '0 10px 30px 0 rgba(220, 38, 38, 0.06)',
+            }}
+          >
+            <Stack gap="4">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <div
+                  style={{
+                    padding: '8px',
+                    background: '#fee2e2',
+                    borderRadius: '10px',
+                    color: '#dc2626',
+                  }}
+                >
+                  <Trash2 size={20} />
+                </div>
+                <div>
+                  <h3 className="rc-h3" style={{ margin: 0, fontSize: '1.15rem' }}>
+                    Delete Profile
+                  </h3>
+                  <p style={{ fontSize: '0.8rem', color: '#7f1d1d', margin: '2px 0 0' }}>
+                    Permanently delete your profile, resume, extracted details, applications, saved
+                    jobs, preferences, and local app data. You will be signed out.
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <Button
+                  variant="danger"
+                  size="md"
+                  onClick={() => setDeleteStep(1)}
+                  leftIcon={<Trash2 size={18} />}
+                >
+                  Delete My Profile
+                </Button>
+              </div>
+            </Stack>
+          </div>
+
+          <Modal
+            isOpen={deleteStep > 0}
+            onClose={closeDeleteModal}
+            title="Are you confirm to delete?"
+            footer={
+              <>
+                <Button
+                  variant="secondary"
+                  onClick={closeDeleteModal}
+                  isDisabled={isDeleting}
+                >
+                  Cancel
+                </Button>
+                {deleteStep === 1 ? (
+                  <Button variant="danger" onClick={() => setDeleteStep(2)}>
+                    Yes, continue
+                  </Button>
+                ) : (
+                  <Button
+                    variant="danger"
+                    onClick={handleDeleteProfile}
+                    isLoading={isDeleting}
+                  >
+                    Yes, delete everything
+                  </Button>
+                )}
+              </>
+            }
+          >
+            <Stack gap="3">
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  color: '#b91c1c',
+                  fontWeight: '800',
+                }}
+              >
+                <AlertTriangle size={20} />
+                <span>Warning {deleteStep} of 2</span>
+              </div>
+              <p style={{ fontSize: '0.9rem', color: '#475569', margin: 0 }}>
+                {deleteStep === 1
+                  ? 'Are you confirm to delete? This will permanently remove your profile data and sign you out. This cannot be undone.'
+                  : 'Are you confirm to delete? This is the final confirmation. Everything connected to your profile will be deleted.'}
+              </p>
+              {deleteError && (
+                <Toast type="error" message={deleteError} onClose={() => setDeleteError('')} />
+              )}
+            </Stack>
+          </Modal>
         </Stack>
       </PageContainer>
     </Section>

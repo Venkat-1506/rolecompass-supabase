@@ -27,6 +27,8 @@ export function CandidateRolesPage() {
     targetRoleTitle,
     targetedRoleTitles = [],
     getSkillEvidence,
+    refreshRoleMatches,
+    currentUser,
     showToast,
   } = useApp();
 
@@ -51,6 +53,9 @@ export function CandidateRolesPage() {
     void assessmentVersion;
     return calculateCandidateRoleFit(candidateUser, currentTargetRole);
   }, [candidateUser, currentTargetRole, assessmentVersion]);
+
+  const recommendedRoles = candidateUser?.roleProfile?.recommendedRoles || [];
+  const roleMatchSummary = candidateUser?.roleProfile?.roleMatchSummary || '';
 
   const categories = useMemo(
     () => ['ALL', ...Array.from(new Set(roles.map((role) => role.category || 'General')))],
@@ -143,6 +148,63 @@ export function CandidateRolesPage() {
           </div>
         </div>
       </section>
+
+      {recommendedRoles.length > 0 && (
+        <section className="cx-section">
+          <div className="cx-section-head">
+            <div>
+              <p className="cx-kicker">From your resume</p>
+              <h2>Recommended roles</h2>
+              {roleMatchSummary && (
+                <p className="cx-muted" style={{ marginTop: 6, maxWidth: 760 }}>
+                  {roleMatchSummary}
+                </p>
+              )}
+            </div>
+            <button
+              className="cx-button"
+              type="button"
+              disabled={!currentUser?.resume?.extractedData}
+              onClick={() => refreshRoleMatches()}
+            >
+              <RotateCcw size={14} /> Refresh from resume
+            </button>
+          </div>
+
+          <div className="cx-grid cx-three-col">
+            {recommendedRoles.map((recommendation) => {
+              const canonical = roles.find((role) => role.id === recommendation.roleId);
+              const isCurrent = currentTargetRole?.id === recommendation.roleId;
+              return (
+                <div className="cx-card" key={recommendation.roleId}>
+                  <div className="cx-actions" style={{ justifyContent: 'space-between' }}>
+                    <span className="cx-pill">{recommendation.fitScore ?? 0}% match</span>
+                    <span className="cx-pill cx-pill-neutral">
+                      {recommendation.category || 'Role'}
+                    </span>
+                  </div>
+                  <h3 style={{ margin: '12px 0 6px', fontSize: '1rem' }}>
+                    {recommendation.title}
+                  </h3>
+                  <p className="cx-muted" style={{ margin: 0, fontSize: '0.84rem' }}>
+                    {recommendation.reason || 'Matched from the evidence in your resume.'}
+                  </p>
+                  <div className="cx-actions" style={{ marginTop: 14 }}>
+                    <button
+                      className={`cx-button ${isCurrent ? '' : 'cx-button-primary'}`}
+                      type="button"
+                      disabled={isCurrent}
+                      onClick={() => handleSetTarget(canonical || { title: recommendation.title })}
+                    >
+                      {isCurrent ? 'Current target' : 'Set as target'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       <section className="cx-section">
         <div className="cx-section-head">
