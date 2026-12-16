@@ -87,8 +87,41 @@ function createResumeId() {
   return `resume-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
+function toFriendlyResumeError(error, fallback) {
+  const raw = String(error?.message || error?.details || '').trim();
+  const message = raw.toLowerCase();
+  const code = String(error?.code || '');
+
+  // Keep clear validation messages as-is.
+  if (
+    /only pdf and docx|file size must be less than 10mb|file is empty|file type does not match/.test(
+      message,
+    )
+  ) {
+    return raw;
+  }
+
+  if (code === '23505' || /duplicate key|unique constraint/.test(message)) {
+    return 'This resume could not be saved because an older resume record is still linked to your account. Please refresh the page and try uploading again.';
+  }
+  if (/row-level security|rls|permission denied|not authorized|jwt/.test(message)) {
+    return 'You do not have permission to save this resume. Please sign in again and try.';
+  }
+  if (/failed to fetch|network|fetch/.test(message)) {
+    return 'Could not connect right now. Please check your internet connection and try again.';
+  }
+  if (/bucket|storage/.test(message) && /not found|does not exist/.test(message)) {
+    return 'Resume storage is not ready yet. Please contact support.';
+  }
+  if (/signed in|session|auth/.test(message)) {
+    return 'Please sign in again, then upload your resume.';
+  }
+
+  return fallback;
+}
+
 function getErrorMessage(error, fallback) {
-  return error?.message || fallback;
+  return toFriendlyResumeError(error, null) || error?.message || fallback;
 }
 
 function withCleanupError(message, cleanupError) {
@@ -381,7 +414,10 @@ export async function uploadResume(file) {
     const { error: cleanupError } = await client.storage.from(RESUMES_BUCKET).remove([storagePath]);
     throw new Error(
       withCleanupError(
-        getErrorMessage(insertError, 'Resume uploaded but metadata could not be saved.'),
+        toFriendlyResumeError(
+          insertError,
+          'Your resume was uploaded, but we could not save its details. Please try again.',
+        ),
         cleanupError,
       ),
     );
@@ -495,10 +531,12 @@ export async function replaceResume(file, previousResumeId) {
   try {
     uploaded = await uploadResume(file);
   } catch (error) {
-    throw new Error(getErrorMessage(error, 'Unable to replace the resume.'));
+    throw new Error(
+      toFriendlyResumeError(error, 'We could not replace your resume. Please try again.'),
+    );
   }
 
-  if (!previousResumeId) return uploaded;
+  if (!previousResumeId || uploaded?.id === previousResumeId) return uploaded;
 
   try {
     const { columns, ownerId } = await getResumeRecord(previousResumeId);
@@ -513,13 +551,9 @@ export async function replaceResume(file, previousResumeId) {
     } else {
       await deleteResume(previousResumeId);
     }
-  } catch (error) {
-    throw new Error(
-      `New resume was uploaded, but the previous resume could not be retired: ${getErrorMessage(
-        error,
-        'Unknown error.',
-      )}`,
-    );
+  } catch {
+    // The new resume is already saved. Don't show a scary technical error.
+    return uploaded;
   }
 
   return uploaded;

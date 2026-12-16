@@ -219,7 +219,7 @@ describe('resumeStorageService', () => {
 
     await expect(
       uploadResume({ name: 'resume.docx', size: 2048, type: DOCX_MIME }),
-    ).rejects.toThrow('insert failed');
+    ).rejects.toThrow('Your resume was uploaded, but we could not save its details. Please try again.');
 
     expect(mocks.remove).toHaveBeenCalledWith([expect.stringContaining('auth-user-1/resume-id/')]);
   });
@@ -298,11 +298,11 @@ describe('resumeStorageService', () => {
   });
 
   it('retires the previous active resume only after replacement succeeds', async () => {
-    state.rows = [row()];
+    state.rows = [row({ id: 'old-resume-id' })];
 
     const result = await replaceResume(
       { name: 'New Resume.pdf', size: 4096, type: 'application/pdf' },
-      'resume-id',
+      'old-resume-id',
     );
 
     expect(mocks.upload).toHaveBeenCalledTimes(1);
