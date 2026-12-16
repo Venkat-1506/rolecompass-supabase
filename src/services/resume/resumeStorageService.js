@@ -267,6 +267,14 @@ async function getResumeRecord(resumeId) {
   return { row, columns, ownerId };
 }
 
+function isUniqueViolation(error) {
+  return error?.code === '23505' || /duplicate key|unique constraint/i.test(error?.message || '');
+}
+
+function uniqueViolationText(error) {
+  return `${error?.message || ''} ${error?.details || ''}`.toLowerCase();
+}
+
 export async function uploadResume(file) {
   const client = await requireSupabase();
   const userId = await getAuthenticatedUserId();
@@ -303,6 +311,73 @@ export async function uploadResume(file) {
 
   const { error: insertError } = await client.from('resumes').insert(payload);
   if (insertError) {
+    if (isUniqueViolation(insertError)) {
+      const detail = uniqueViolationText(insertError);
+
+      // Rare client-side id collision: retry once with a fresh id.
+      if (detail.includes('(id)') || detail.includes('resumes_pkey')) {
+        const retryId = createResumeId();
+        const retryPath = `${userId}/${retryId}/${fileName}`;
+        const { error: retryUploadError } = await client.storage
+          .from(RESUMES_BUCKET)
+          .upload(retryPath, file, {
+            contentType: validation.mimeType,
+            upsert: false,
+            cacheControl: '3600',
+          });
+        if (!retryUploadError) {
+          const retryPayload = buildMetadataPayload(columns, {
+            resumeId: retryId,
+            userId,
+            storagePath: retryPath,
+            fileName,
+            originalFileName: file.name,
+            fileSizeBytes: validation.size,
+            mimeType: validation.mimeType,
+            uploadedAt,
+          });
+          const { error: retryInsertError } = await client.from('resumes').insert(retryPayload);
+          if (!retryInsertError) {
+            await client.storage.from(RESUMES_BUCKET).remove([storagePath]);
+            return {
+              id: retryId,
+              userId,
+              bucket: RESUMES_BUCKET,
+              storagePath: retryPath,
+              fileName,
+              originalFileName: file.name,
+              fileSizeBytes: validation.size,
+              fileSize: formatResumeFileSize(validation.size),
+              mimeType: validation.mimeType,
+              status: 'uploaded',
+              parseStatus: 'pending',
+              parsedAt: '',
+              extractedData: null,
+              parseError: '',
+              isActive: true,
+              uploadedAt,
+              analysisType: 'supabase-storage',
+              isDemoExtraction: false,
+            };
+          }
+          await client.storage.from(RESUMES_BUCKET).remove([retryPath]);
+        }
+      }
+
+      // Some projects use a one-resume-per-user schema (unique/PK on user_id).
+      // Update that existing row so upload still works.
+      const { data: updatedRows, error: updateError } = await client
+        .from('resumes')
+        .update(payload)
+        .eq(columns.userId, userId)
+        .select(buildSelectColumns(columns))
+        .limit(1);
+      const updatedRow = Array.isArray(updatedRows) ? updatedRows[0] : updatedRows;
+      if (!updateError && updatedRow) {
+        return normalizeResumeRow(updatedRow, columns);
+      }
+    }
+
     const { error: cleanupError } = await client.storage.from(RESUMES_BUCKET).remove([storagePath]);
     throw new Error(
       withCleanupError(
